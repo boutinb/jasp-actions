@@ -22,8 +22,13 @@ on:
         type: number
         required: false
         default: 30
+      jasp_release_job:
+        description: 'Also run the tests once with the current JASP release (the jaspSyntax of the R-universe), on ubuntu-latest with the lockfile. Only when the run does not choose its JASP version or jaspSyntax itself (r_universe, jasp_version and jaspsyntax empty or development).'
+        required: false
+        type: boolean
+        default: false
       r_universe:
-        description: "'true': JASP development with the jaspSyntax built on the R-universe (jaspsyntax is ignored). 'false': jaspSyntax from GitHub, jaspsyntax naming a branch or commit (JASP development) or a release tag (that JASP version). A string, so a module can pass its checkbox with format('{0}', inputs.r_universe); empty means jasp_version, jaspsyntax and jaspsyntax_source decide."
+        description: "'true': the current JASP release, with the jaspSyntax built on the R-universe from jaspSyntax master (jaspsyntax is ignored). 'false': jaspSyntax from GitHub, jaspsyntax naming a branch or commit (JASP development) or a release tag (that JASP version). A string, so a module can pass its checkbox with format('{0}', inputs.r_universe); empty means jasp_version, jaspsyntax and jaspsyntax_source decide."
         type: string
         required: false
         default: ''
@@ -33,15 +38,15 @@ on:
         required: false
         default: 'development'
       jaspsyntax:
-        description: 'The jaspSyntax of the development version: r-universe, or a jaspSyntax branch, tag or commit on GitHub (e.g. master). Empty means jaspsyntax_source.'
+        description: 'r-universe (the current JASP release), or a jaspSyntax branch, tag or commit on GitHub: development (JASP development), a feature branch, or a release tag (that JASP version). Empty means jaspsyntax_source.'
         type: string
         required: false
         default: ''
       jaspsyntax_source:
-        description: 'Older form of jaspsyntax, used when that is empty: r-universe or github (jaspSyntax master). Empty means r-universe.'
+        description: 'Older form of jaspsyntax, used when that is empty: r-universe or github (jaspSyntax development). Empty means github.'
         type: string
         required: false
-        default: 'r-universe'
+        default: ''
 
 jobs:
   scheduled-run-check:
@@ -49,6 +54,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       status: ${{ steps.check.outputs.status }}
+      matrix: ${{ steps.matrix.outputs.matrix }}
 
     steps:
     - id: check
@@ -61,25 +67,44 @@ jobs:
         fi
       shell: bash
 
+    # The JASP version and jaspSyntax the run chooses (by default JASP development with jaspSyntax development)
+    # on every platform, plus with jasp_release_job one job with the current JASP release.
+    - id: matrix
+      name: Choose the jobs
+      env:
+        RELEASE_JOB: ${{ inputs.jasp_release_job }}
+        R_UNIVERSE: ${{ inputs.r_universe }}
+        JASPSYNTAX: ${{ inputs.jaspsyntax }}
+        JASPSYNTAX_SOURCE: ${{ inputs.jaspsyntax_source }}
+        JASP_VERSION: ${{ inputs.jasp_version }}
+      run: |
+        MATRIX='[
+          {"os":"macos-latest",  "r":"4.5.2","packages":"lockfile","jasp":"run"},
+          {"os":"windows-latest","r":"4.5.2","packages":"lockfile","jasp":"run"},
+          {"os":"ubuntu-latest", "r":"4.5.2","packages":"lockfile","jasp":"run"},
+          {"os":"ubuntu-latest", "r":"4.5.2","packages":"latest",  "jasp":"run"}
+        ]'
+        if [ "$RELEASE_JOB" = "true" ] && [ "$R_UNIVERSE" != "true" ] \
+           && { [ -z "$JASPSYNTAX" ] || [ "$JASPSYNTAX" = "development" ]; } \
+           && [ "$JASPSYNTAX_SOURCE" != "r-universe" ] \
+           && { [ -z "$JASP_VERSION" ] || [ "$JASP_VERSION" = "development" ]; }; then
+          MATRIX=$(echo "$MATRIX" | jq -c '. + [{"os":"ubuntu-latest","r":"4.5.2","packages":"lockfile","jasp":"release"}]')
+        fi
+        echo "matrix={\"include\":$(echo "$MATRIX" | jq -c .)}" >> "$GITHUB_OUTPUT"
+      shell: bash
+
   unit-tests:
 
     needs: scheduled-run-check
     if: needs.scheduled-run-check.outputs.status == 'success'
 
     runs-on: ${{ matrix.os }}
-    name: ${{ matrix.os }} (R ${{ matrix.r }} - ${{ matrix.packages }} packages - ${{ inputs.r_universe == 'false' && format('jaspSyntax {0}', inputs.jaspsyntax || 'master') || format('JASP {0}', inputs.jasp_version || 'development') }})
+    name: ${{ matrix.os }} (R ${{ matrix.r }} - ${{ matrix.packages }} packages - ${{ (matrix.jasp == 'release' || inputs.r_universe == 'true' || (inputs.r_universe != 'false' && inputs.jaspsyntax == 'r-universe')) && 'JASP release' || (inputs.jaspsyntax != '' && inputs.jaspsyntax != 'development' && inputs.jaspsyntax != 'r-universe') && format('jaspSyntax {0}', inputs.jaspsyntax) || format('JASP {0}', inputs.jasp_version || 'development') }})
     continue-on-error: ${{ matrix.packages == 'latest' }}
 
     strategy:
       fail-fast: false
-      matrix:
-        os: [macos-latest, windows-latest, ubuntu-latest]
-        r: ['4.5.2']
-        packages: [lockfile]
-        include:
-        - os: ubuntu-latest
-          r: '4.5.2'
-          packages: latest
+      matrix: ${{ fromJSON(needs.scheduled-run-check.outputs.matrix) }}
 
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
@@ -93,10 +118,11 @@ jobs:
           r-version: ${{ matrix.r }}
           packages: ${{ matrix.packages }}
           needs-jags: ${{ inputs.needs_JAGS }}
-          jasp-version: ${{ inputs.jasp_version }}
-          jaspsyntax: ${{ inputs.jaspsyntax }}
-          r-universe: ${{ inputs.r_universe }}
-          jaspsyntax-source: ${{ inputs.jaspsyntax_source }}
+          # The release job: the current JASP release, with the jaspSyntax of the R-universe
+          jasp-version: ${{ matrix.jasp == 'release' && 'development' || inputs.jasp_version }}
+          jaspsyntax: ${{ matrix.jasp == 'release' && 'r-universe' || inputs.jaspsyntax }}
+          r-universe: ${{ matrix.jasp == 'release' && 'true' || inputs.r_universe }}
+          jaspsyntax-source: ${{ matrix.jasp == 'release' && 'r-universe' || inputs.jaspsyntax_source }}
 
       - name: Record unit-test environment
         id: record-test-environment
@@ -158,7 +184,7 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@v7
         with:
-          name: test-environment-${{ matrix.os }}-R-${{ matrix.r }}-${{ matrix.packages }}-attempt-${{ github.run_attempt }}
+          name: test-environment-${{ matrix.os }}-R-${{ matrix.r }}-${{ matrix.packages }}-${{ matrix.jasp }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/unit-test-environment/
           if-no-files-found: error
           retention-days: ${{ inputs.environment_retention_days }}
@@ -171,7 +197,8 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: snapshot-diffs
+          # One per job: artifact names must be unique within a run
+          name: snapshot-diffs-${{ matrix.os }}-R-${{ matrix.r }}-${{ matrix.packages }}-${{ matrix.jasp }}-attempt-${{ github.run_attempt }}
           path: |
             tests/testthat/_snaps/**/*.new.svg
           if-no-files-found: ignore
