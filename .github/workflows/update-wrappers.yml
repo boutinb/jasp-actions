@@ -7,10 +7,10 @@ on:
   workflow_call:
     inputs:
       jaspsyntax_ref:
-        description: 'jaspSyntax branch, tag or SHA to install.'
+        description: 'jaspSyntax branch, tag or SHA to install from GitHub (development goes with JASP development, like the module master), or r-universe for the jaspSyntax of the current JASP release.'
         type: string
         required: false
-        default: 'master'
+        default: 'development'
       syntaxinterface_release:
         description: 'jaspSyntax release whose pre-built SyntaxInterface library is used. Empty means the default of that jaspSyntax version.'
         type: string

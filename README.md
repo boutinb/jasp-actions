@@ -14,39 +14,47 @@ available to the subsequent test or coverage steps. The caller supplies
 `GITHUB_PAT`; the action does not accept or record credentials.
 
 jaspTools imports [jaspSyntax](https://github.com/jasp-stats/jaspSyntax), which
-is published on the [jasp-stats R-universe](https://jasp-stats.r-universe.dev).
-The action adds the universe to the `repos` of R (pak ignores the
-`Additional_repositories` field of jaspTools) and installs jaspSyntax in its own
-step, after the other R packages so that neither pak nor a cached library replaces
-it, and before `renv::install("jasp-stats/jaspTools")` in lockfile mode (renv
-ignores that field too, and `RENV_CONFIG_REPOS_OVERRIDE` replaces its repositories).
-On Linux it also installs `libopengl0` and `libegl1`, which jaspSyntax needs: the
-universe index does not list them, so pak does not install them.
+has two branches: `development` (its default) goes with JASP development, and
+`master` goes with the current JASP release and is what the
+[jasp-stats R-universe](https://jasp-stats.r-universe.dev) builds. jaspTools brings
+along jaspSyntax `development` (its `Remotes`). The action installs the jaspSyntax
+the run uses in its own step, after the other R packages and jaspTools so that
+neither pak, renv nor a cached library replaces it. It keeps the universe in the
+`repos` of R, also when a module's `.Rprofile` activates renv. On Linux it also
+installs `libopengl0` and `libegl1`, which jaspSyntax needs.
 
 The JASP version the analyses run with, and where jaspSyntax comes from, is chosen
 with two inputs, which the reusable unit-test workflow passes on as `r_universe` and
-`jaspsyntax`:
+`jaspsyntax`. Without them (the default, on pushes, pull requests and the schedule)
+the tests run with JASP development and jaspSyntax `development` from GitHub.
 
-- `r-universe`: `true` runs with JASP development and the jaspSyntax built on the
-  R-universe (from jaspSyntax `master`); `jaspsyntax` is then ignored. `false`
-  installs jaspSyntax from GitHub, as named by `jaspsyntax`.
-- `jaspsyntax`, with `r-universe: false`: a jaspSyntax branch or commit (default
-  `master`; `development` means `master` too) runs with JASP development and that
-  jaspSyntax, built in the job, e.g. the branch of a jaspSyntax pull request. Only its
-  R code comes from that ref: the SyntaxInterface library is the release its
-  `configure` points at, so jasp-desktop changes need a library build first. A tag
-  with a [jaspSyntax release](https://github.com/jasp-stats/jaspSyntax/releases)
+- `r-universe`: `true` runs with the current JASP release: the jaspSyntax of the
+  R-universe, with `jaspTools::setupJaspTools(jaspVersion = "release")`, which takes
+  the html files and data sets of the jasp-desktop commit its library was built
+  from; `jaspsyntax` is then ignored. `false` installs jaspSyntax from GitHub, as
+  named by `jaspsyntax`.
+- `jaspsyntax`: `r-universe` is the same as `r-universe: true`. A jaspSyntax branch
+  or commit (default `development`) runs with JASP development and that jaspSyntax,
+  built in the job, e.g. the branch of a jaspSyntax pull request. Only its R code
+  comes from that ref: the SyntaxInterface library is the release its `configure`
+  points at, so jasp-desktop changes need a library build first. A tag with a
+  [jaspSyntax release](https://github.com/jasp-stats/jaspSyntax/releases)
   (e.g. `v0.99.0.2`) runs with that JASP version: it is exported as
   `JASPTOOLS_JASP_VERSION`, so `jaspTools::setupJaspTools()` installs the jaspSyntax
   of that release and takes the html files and data sets of the jasp-desktop commit
   it was built from.
 
-The reusable workflow's `r_universe` is a string, so a module passes its checkbox as
-`format('{0}', inputs.r_universe)`, which is empty on events other than a manual run:
-the workflow then uses JASP development and the R-universe. When `r-universe` is
-empty, the older inputs decide as before: `jasp-version` (`development` or a release
-tag), `jaspsyntax` (`r-universe` or a GitHub ref) and `jaspsyntax-source`
-(`r-universe`, or `github` for `master`).
+The reusable workflow's `r_universe` is a string, so a module passes a checkbox as
+`format('{0}', inputs.r_universe)`, which is empty on events other than a manual run.
+When `r-universe` is empty, the older inputs decide: `jasp-version` (`development`
+or a release tag), `jaspsyntax` and `jaspsyntax-source` (`r-universe`, or `github`
+for `development`).
+
+With `jasp_release_job: true` the reusable unit-test workflow adds one job with the
+current JASP release (ubuntu-latest, lockfile) to the JASP development jobs on every
+platform, so a module also learns whether it still runs with the JASP that users
+have. That job is only added when the run does not choose its JASP version or
+jaspSyntax itself.
 
 The workflows retain their own job matrices, schedule checks, unit tests,
 environment artifacts, coverage calculation, and Codecov upload. Coverage
@@ -97,7 +105,7 @@ window; artifact expiry does not remove copies already stored by the dashboard.
 
 ## Update R wrappers
 
-`.github/workflows/update-wrappers.yml` regenerates the R wrappers of a module (`R/<analysis>Wrapper.R`) and their help files (`man/*.Rd`) from its QML forms, and commits them when they changed. It installs [jaspSyntax](https://github.com/jasp-stats/jaspSyntax) from the [jasp-stats R-universe](https://jasp-stats.r-universe.dev), or from GitHub when the `jaspsyntax_ref` or `syntaxinterface_release` input is set, with the pre-built SyntaxInterface library from its GitHub release, so nothing of JASP is built. Modules that do not set `hasWrappers: true` in `inst/Description.qml` are skipped.
+`.github/workflows/update-wrappers.yml` regenerates the R wrappers of a module (`R/<analysis>Wrapper.R`) and their help files (`man/*.Rd`) from its QML forms, and commits them when they changed. It installs [jaspSyntax](https://github.com/jasp-stats/jaspSyntax) `development` from GitHub (the `jaspsyntax_ref` input picks another ref, or `r-universe` for the jaspSyntax of the current JASP release from the [jasp-stats R-universe](https://jasp-stats.r-universe.dev)), with the pre-built SyntaxInterface library from its GitHub release, so nothing of JASP is built. Modules that do not set `hasWrappers: true` in `inst/Description.qml` are skipped.
 
 Add this as `.github/workflows/update-wrappers.yml` to a module:
 
