@@ -56,6 +56,11 @@ runs:
         library(jaspSyntax)
       shell: Rscript {0}
 
+    - name: Fetch the modules the forms import
+      # e.g. jaspLearnStats' LSTnormDist.qml imports "../../../jaspDistributions", which a checkout of only the module lacks
+      run: bash "${{ github.action_path }}/fetchImportedModules.sh" "${{ inputs.module-path }}"
+      shell: bash
+
     - name: Generate the wrappers and their help files
       run: Rscript "${{ github.action_path }}/updateWrappers.R" "${{ inputs.module-path }}"
       shell: bash

@@ -130,4 +130,6 @@ jobs:
 
 `PUSH_TOKEN` must be allowed to push to the protected `master`; `REPOS_KEY` is the org token the translations already push with. It is only used for the push: the checkout uses the `GITHUB_TOKEN`, so with a bad token the wrappers are still generated and the run fails at the push, saying the token is expired or has no write access. Without `PUSH_TOKEN` the `GITHUB_TOKEN` is used, which cannot push to a protected branch. The commit carries `[skip ci]`, so it does not trigger the version bump or the unit tests again. The inputs `jaspsyntax_ref` and `syntaxinterface_release` pin the jaspSyntax version and the SyntaxInterface release.
 
-To run it locally on a checkout, with jaspSyntax and roxygen2 installed: `Rscript update-wrappers/updateWrappers.R <module>`.
+A form may use the forms of another module through a relative import, like `import "../../../jaspDistributions"` in jaspLearnStats. Before generating, `update-wrappers/fetchImportedModules.sh` clones each such module that is missing from `jasp-stats` (default branch) and links its `inst/` folder at the imported path, which is where JASP finds the installed module.
+
+To run it locally on a checkout, with jaspSyntax and roxygen2 installed: `Rscript update-wrappers/updateWrappers.R <module>` (run `bash update-wrappers/fetchImportedModules.sh <module>` first if its forms import another module).
